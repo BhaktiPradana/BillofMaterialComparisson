@@ -1,0 +1,723 @@
+@page
+@model IndexModel
+@{
+    <base href="/bom/" />
+    ViewData["Title"] = "BOM Comparison Tool";
+}
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.1/jspdf.plugin.autotable.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+
+<style>
+    .container {
+        max-width: 98%;
+        margin: auto;
+        padding: 20px;
+        font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+    }
+
+    .step-section {
+        border: 1px solid #007bff;
+        padding: 25px;
+        border-radius: 12px;
+        margin-bottom: 30px;
+        background-color: #f9fbfd;
+        box-shadow: 0 4px 8px rgba(0,0,0,0.1);
+    }
+
+    .header-select-group {
+        margin-bottom: 15px;
+    }
+
+    .error-message {
+        color: #dc3545;
+        font-weight: bold;
+        padding: 10px;
+        border: 1px solid #dc3545;
+        background-color: #f8d7da;
+        border-radius: 5px;
+    }
+
+    .preview-table {
+        table-layout: auto;
+        width: 100%;
+        border-collapse: collapse;
+        white-space: nowrap;
+    }
+
+        .preview-table th, .preview-table td {
+            padding: 8px;
+            border: 1px solid #ddd;
+            text-align: left;
+            word-wrap: break-word;
+            vertical-align: top;
+        }
+
+        .preview-table thead th {
+            background-color: #007bff;
+            color: white;
+            position: sticky;
+            top: 0;
+        }
+
+    #detailTable {
+        table-layout: fixed;
+        white-space: normal;
+    }
+
+        #detailTable th:nth-child(1) { width: 15%; }
+        #detailTable th:nth-child(2) { width: 15%; }
+        #detailTable th:nth-child(3) { width: 8%; }
+        #detailTable th:nth-child(4) { width: 8%; }
+        #detailTable th:nth-child(5) { width: 4%; }
+        #detailTable th:nth-child(6) { width: 4%; }
+        #detailTable th:nth-child(7) { width: 23%; }
+        #detailTable th:nth-child(8) { width: 23%; }
+
+    .mpn-list {
+        margin: 0;
+        padding-left: 18px;
+        font-size: 0.9em;
+    }
+
+    .mpn-list-title {
+        margin-bottom: 3px;
+        font-weight: bold;
+    }
+
+    .common { color: #28a745; }
+    .missing { color: #dc3545; }
+</style>
+
+<div class="container">
+    <h1>🚀 PCBA BOM Comparison Tool</h1>
+    <p class="text-muted">Dynamic BOM Comparison Innovation for PCBA Components</p>
+    <hr>
+
+    <div id="step1" class="step-section">
+        <h2>1. 📝 Input Details & Upload Files</h2>
+        <p>Enter project details, then upload both BOM files.</p>
+
+        <form id="uploadForm">
+            <div style="display: flex; gap: 20px; margin-top: 10px; margin-bottom: 25px;">
+                <div class="header-select-group" style="flex: 1;">
+                    <label for="projectName"><b>Project Name</b></label>
+                    <input type="text" id="projectName" name="projectName" placeholder="Enter project name..." style="width: 100%; box-sizing: border-box; padding: 8px;" required>
+                </div>
+                <div class="header-select-group" style="flex: 1;">
+                    <label for="checkedBy"><b>Checked by</b></label>
+                    <input type="text" id="checkedBy" name="checkedBy" placeholder="Enter your name..." style="width: 100%; box-sizing: border-box; padding: 8px;" required>
+                </div>
+            </div>
+            <div style="display: flex; gap: 20px;">
+                <div class="header-select-group" style="flex: 1;">
+                    <label for="internalFile"><b>Internal BOM File</b></label>
+                    <input type="file" id="internalFile" name="internalFile" accept=".xlsx" required onchange="getPreview('internal')">
+                    <p id="internalFileName"></p>
+                </div>
+                <div class="header-select-group" style="flex: 1;">
+                    <label for="customerFile"><b>Customer BOM File</b></label>
+                    <input type="file" id="customerFile" name="customerFile" accept=".xlsx" required onchange="getPreview('customer')">
+                    <p id="customerFileName"></p>
+                </div>
+            </div>
+
+            <button type="button" onclick="showConfiguration()" style="margin-top: 15px;">Continue to Configuration</button>
+        </form>
+
+        <div style="display: flex; flex-direction: column; gap: 25px; margin-top: 20px;">
+            <div id="previewAreaInternal" style="overflow-x: auto;"></div>
+            <div id="previewAreaCustomer" style="overflow-x: auto;"></div>
+        </div>
+    </div>
+
+    <div id="step2" class="step-section" style="display: none;">
+        <h2>2. ⚙️ Configure Key Columns</h2>
+        <form id="comparisonForm">
+
+            <div style="display: flex; flex-direction: column; gap: 20px;">
+                <fieldset style="padding: 10px; border: 1px solid #ccc; border-radius: 8px;">
+                    <legend>Internal BOM (Nested)</legend>
+                    <label for="internalStartRow">Data Start Row (Click on preview):</label>
+                    <input type="number" id="internalStartRow" name="internalStartRow" value="2" min="1" required>
+                    <br><br>
+                    <div id="internalConfig"></div>
+                </fieldset>
+                <fieldset style="padding: 10px; border: 1px solid #ccc; border-radius: 8px;">
+                    <legend>Customer BOM</legend>
+                    <label for="customerStartRow">Data Start Row (Click on preview):</label>
+                    <input type="number" id="customerStartRow" name="customerStartRow" value="2" min="1" required>
+                    <br><br>
+                    <div id="customerConfig"></div>
+                </fieldset>
+            </div>
+            <button type="button" onclick="runComparison()" style="margin-top: 20px;" class="btn btn-primary">3. ✨ Compare & View Results</button>
+        </form>
+    </div>
+
+    <div id="step3" class="step-section" style="display: none;">
+        <h2>3. 📊 Comparison Results</h2>
+        <div id="loading" style="display:none; color: #007bff; font-weight: bold;">⏳ Processing data. Please wait...</div>
+        <div id="errorMessage" class="error-message" style="display:none;"></div>
+
+        <div id="summaryArea">
+            <h3>Summary</h3>
+            <p>The comparison summary will appear here.</p>
+        </div>
+        <div id="exportButtonsContainer" style="display: none; margin-top: 15px; margin-bottom: 15px;">
+            <button id="exportPdfButton" onclick="exportToPdf()">📄 Export to PDF</button>
+            <button id="exportExcelButton" onclick="exportToExcel()" style="margin-left: 10px;">📊 Export to Excel</button>
+        </div>
+        <hr>
+        <h3>Difference Details (Non-Match Only)</h3>
+        <div style="overflow-x: auto;">
+            <table id="detailTable" class="preview-table">
+                <thead>
+                        <tr style="background-color: #007bff; color: white;">
+                            <th>Status</th>
+                            <th>Part Number</th>
+                            <th>Internal QTY</th>
+                            <th>Customer QTY</th>
+                            <th>Internal RefDes</th>
+                            <th>Customer RefDes</th>
+                            <th>Internal MPNs (Alt.)</th>
+                            <th>Customer MPNs (Alt.)</th>
+                        </tr>
+                    </thead>
+                <tbody></tbody>
+            </table>
+        </div>
+        <hr>
+        <h3>📊 MPN Mismatch Visualization</h3>
+        <p class="text-muted">This diagram summarizes the total matching and missing MPNs across all 'Mismatch' items.</p>
+        <div id="chart-container" style="position: relative; height:40vh; width:80vw; max-width: 600px; margin: auto; display: none;">
+            <canvas id="mismatchPieChart"></canvas>
+        </div>
+    </div>
+</div>
+
+<script>
+    const API_BASE_URL = '@Url.Content("~/bomcomparison")';
+    let internalHeaders = [];
+    let customerHeaders = [];
+    let internalFileObj = null;
+    let customerFileObj = null;
+    let comparisonData = null;
+    let mismatchChart = null;
+
+    async function getPreview(type) {
+        const fileInput = document.getElementById(`${type}File`);
+        const file = fileInput.files[0];
+        document.getElementById(`${type}FileName`).innerText = file ? `File: ${file.name}` : '';
+        if (!file) return;
+
+        const formData = new FormData();
+        formData.append('file', file);
+
+        if (type === 'internal') {
+            internalFileObj = file;
+        } else {
+            customerFileObj = file;
+        }
+
+        try {
+            const response = await fetch(`${API_BASE_URL}/preview`, { method: 'POST', body: formData });
+            if (!response.ok) throw new Error('Failed to load preview from the server.');
+            const preview = await response.json();
+
+            if (type === 'internal') {
+                internalHeaders = preview.headers;
+            } else {
+                customerHeaders = preview.headers;
+            }
+            renderPreviewTable(type, preview);
+        } catch (error) {
+            alert(`Error in ${type} file: ${error.message}`);
+        }
+    }
+
+    function renderPreviewTable(type, preview) {
+        const area = document.getElementById(`previewArea${type.charAt(0).toUpperCase() + type.slice(1)}`);
+        let html = `<h4>${type.toUpperCase()} BOM Preview (${preview.totalRows} rows)</h4>`;
+        html += `<p style="font-size: 11px;">*Click on the row that is your column HEADER.</p>`;
+        html += `<table class="preview-table" style="font-size: 11px;"><thead><tr><th>#</th>`;
+        preview.headers.forEach((h, index) => {
+            html += `<th title="${h}">Column ${index + 1}</th>`;
+        });
+        html += '</tr></thead><tbody>';
+        preview.sampleData.forEach((row, rowIndex) => {
+            const rowNumber = rowIndex + 1;
+            html += `<tr onclick="setStartRow('${type}', ${rowNumber})">`;
+            html += `<td style="font-weight: bold; background-color: #f0f0f0;">${rowNumber}</td>`;
+            row.forEach(cell => { html += `<td>${cell}</td>`; });
+            html += '</tr>';
+        });
+        html += '</tbody></table>';
+        area.innerHTML = html;
+    }
+
+    function setStartRow(type, headerRowIndex) {
+        document.getElementById(`${type}StartRow`).value = headerRowIndex + 1;
+        alert(`For ${type.toUpperCase()} BOM: Data will start from Row ${headerRowIndex + 1}.`);
+    }
+
+    function populateConfig(type) {
+        const headers = type === 'internal' ? internalHeaders : customerHeaders;
+        const container = document.getElementById(`${type}Config`);
+        container.innerHTML = '';
+
+        const requiredFields = [
+            { id: 'PNHeader', label: 'Main Part Number', required: false },
+            { id: 'RefDesHeader', label: 'Reference Designator', required: true },
+            { id: 'QtyHeader', label: 'Quantity', required: true },
+        ];
+
+        requiredFields.forEach(field => {
+            const inputId = `${type}${field.id}`;
+            const requiredAttr = field.required ? 'required' : '';
+            const labelText = field.required ? `<b>${field.label}:</b>` : `<b>${field.label} (Optional):</b>`;
+
+            container.innerHTML += `
+                <div class="header-select-group">
+                    <label for="${inputId}">${labelText}</label>
+                    <select id="${inputId}" name="${inputId}" ${requiredAttr}>
+                        <option value="">-- Select Column --</option>
+                        ${headers.map(h => `<option value="${h.trim()}">${h}</option>`).join('')}
+                    </select>
+                </div>
+            `;
+        });
+
+        if (type === 'internal') {
+            const fallbackInputId = 'internalRefDesFallbackHeader';
+            container.innerHTML += `
+                <div class="header-select-group">
+                    <label for="${fallbackInputId}"><b>Ref. Des. Fallback (If main column is empty):</b></label>
+                    <select id="${fallbackInputId}" name="${fallbackInputId}">
+                        <option value="">-- Not Used --</option>
+                        ${headers.map(h => `<option value="${h.trim()}">${h}</option>`).join('')}
+                    </select>
+                </div>
+            `;
+
+            const mpnInputId = 'internalMPNHeader';
+            container.innerHTML += `
+                <div class="header-select-group">
+                    <label for="${mpnInputId}"><b>Mfg Part No. (Alternates):</b></label>
+                    <select id="${mpnInputId}" name="${mpnInputId}" required>
+                        <option value="">Select Column</option>
+                        ${headers.map(h => `<option value="${h.trim()}">${h}</option>`).join('')}
+                    </select>
+                </div>
+            `;
+        } else {
+            const mpnInputId = 'customerMpnHeaders';
+            container.innerHTML += `
+                <div class="header-select-group">
+                    <label for="${mpnInputId}"><b>Alternative MPN Columns (Select all relevant):</b></label>
+                    <select id="${mpnInputId}" name="${mpnInputId}" multiple size="5" required>
+                        ${headers.map(h => `<option value="${h.trim()}">${h}</option>`).join('')}
+                    </select>
+                    <small>Select all "Mfr. Part Number..." columns</small>
+                </div>
+            `;
+        }
+    }
+
+    function showConfiguration() {
+        if (!document.getElementById('projectName').value || !document.getElementById('checkedBy').value) {
+            alert('Please fill in Project Name and Checked by before continuing.');
+            return;
+        }
+        if (!internalFileObj || !customerFileObj) {
+            alert("Please upload both BOM files first.");
+            return;
+        }
+        populateConfig('internal');
+        populateConfig('customer');
+        document.getElementById('step1').style.display = 'none';
+        document.getElementById('step2').style.display = 'block';
+    }
+
+    async function runComparison() {
+        document.getElementById('step2').style.display = 'none';
+        document.getElementById('step3').style.display = 'block';
+        document.getElementById('loading').style.display = 'block';
+        document.getElementById('errorMessage').style.display = 'none';
+
+        const formData = new FormData();
+        formData.append('internalFile', internalFileObj);
+        formData.append('customerFile', customerFileObj);
+        ['internalStartRow', 'internalPNHeader', 'internalRefDesHeader', 'internalRefDesFallbackHeader', 'internalQtyHeader', 'internalMPNHeader', 'customerStartRow', 'customerPNHeader', 'customerRefDesHeader', 'customerQtyHeader'].forEach(id => formData.append(id, document.getElementById(id).value));
+        Array.from(document.getElementById('customerMpnHeaders').selectedOptions).forEach(opt => formData.append('customerMpnHeaders', opt.value));
+
+        try {
+            const response = await fetch(`${API_BASE_URL}/compare`, { method: 'POST', body: formData });
+            document.getElementById('loading').style.display = 'none';
+            if (!response.ok) {
+                const errorText = await response.text();
+                throw new Error(`Comparison failed: ${errorText}`);
+            }
+            const result = await response.json();
+            displayResults(result);
+        } catch (error) {
+            document.getElementById('errorMessage').innerText = `Error: ${error.message}`;
+            document.getElementById('errorMessage').style.display = 'block';
+        }
+    }
+    function displayResults(result) {
+        comparisonData = result;
+        document.getElementById('exportButtonsContainer').style.display = 'block';
+        const summaryArea = document.getElementById('summaryArea');
+        const projectName = document.getElementById('projectName').value;
+        const checkedBy = document.getElementById('checkedBy').value;
+        let summaryHtml = `<h3>Summary: <b>${projectName}</b></h3><p>Checked by: ${checkedBy}</p>`;
+        summaryHtml += `<div style="font-size: 0.9em; margin-bottom: 15px; padding: 10px; background-color: #f1f1f1; border-radius: 5px;"><strong>Internal:</strong> ${internalFileObj.name}<br><strong>Customer:</strong> ${customerFileObj.name}</div><ul>`;
+        Object.entries(result.summary).forEach(([status, count]) => { summaryHtml += `<li><b>${status}:</b> ${count}</li>`; });
+        summaryArea.innerHTML = summaryHtml + '</ul>';
+
+        const tableBody = document.getElementById('detailTable').querySelector('tbody');
+        tableBody.innerHTML = '';
+        result.details.filter(d => d.status !== 'Match (OK)').forEach(d => {
+            const formatRefDes = (list) => !list ? 'N/A' : (list.length > 10 ? list.slice(0, 10).join(', ') + `... (${list.length})` : list.join(', '));
+            let intMpn = 'N/A', custMpn = 'N/A';
+            if (d.status.includes('Mismatch')) {
+                const common = d.commonMpns.length > 0 ? `<p class="mpn-list-title common">✅ Common:</p><ul class="mpn-list"><li>${d.commonMpns.join('</li><li>')}</li></ul>` : '';
+                const missing = d.missingFromCustomer.length > 0 ? `<p class="mpn-list-title missing">❌ Missing in Cust:</p><ul class="mpn-list"><li>${d.missingFromCustomer.join('</li><li>')}</li></ul>` : '';
+                const added = d.missingFromInternal.length > 0 ? `<p class="mpn-list-title missing">⚠️ New from Cust:</p><ul class="mpn-list"><li>${d.missingFromInternal.join('</li><li>')}</li></ul>` : '';
+                intMpn = common + missing; custMpn = common + added;
+            } else if (d.status.includes('Internal')) { intMpn = d.internalMpns ? d.internalMpns.join('<br>') : 'N/A'; }
+            else if (d.status.includes('Customer')) { custMpn = d.customerMpns ? d.customerMpns.join('<br>') : 'N/A'; }
+
+            const row = `<tr style="background-color: ${getStatusColor(d.status)};"><td><b>${d.status}</b></td> <td>${d.partNumber}</td><td>${d.internalQty ?? 'N/A'}</td> <td>${d.customerQty ?? 'N/A'}</td><td title="${(d.internalRefDes || []).join(', ')}">${formatRefDes(d.internalRefDes)}</td><td title="${(d.customerRefDes || []).join(', ')}">${formatRefDes(d.customerRefDes)}</td><td>${intMpn}</td><td>${custMpn}</td></tr>`;
+            tableBody.innerHTML += row;
+        });
+        initializePieChart(result.details);
+    }
+        async function exportToPdf() {
+        if (!comparisonData) {
+            alert('No data to export.');
+            return;
+        }
+
+        const { jsPDF } = window.jspdf;
+        const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
+
+        async function loadAndRegisterFont(docInstance) {
+            try {
+                const fontUrl = '@Url.Content("~/fonts/notosans.ttf")';
+                const response = await fetch(fontUrl);
+                if (!response.ok) throw new Error(`Font not found at ${fontUrl}`);
+
+                const fontBlob = await response.blob();
+                const reader = new FileReader();
+
+                await new Promise((resolve, reject) => {
+                    reader.onloadend = () => {
+                        const fontBase64 = reader.result.split(',')[1];
+                        docInstance.addFileToVFS('notosans.ttf', fontBase64);
+                        docInstance.addFont('notosans.ttf', 'NotoSans', 'normal');
+                        resolve();
+                    };
+                    reader.onerror = reject;
+                    reader.readAsDataURL(fontBlob);
+                });
+
+                return true;
+            } catch (error) {
+                console.error("Failed to load custom font for PDF. Emojis might not render.", error);
+                return false;
+            }
+        }
+
+        const fontLoaded = await loadAndRegisterFont(doc);
+        const formatListForPdf = (list) => list && list.length > 0 ? list.join('\n') : 'N/A';
+
+        const formatMpnDetailsForPdf = (common, missing, added, missingLabel, addedLabel) => {
+            const parts = [];
+            if (common && common.length > 0) {
+                parts.push('✅ Common:');
+                parts.push(...common.map(item => `- ${item}`));
+            }
+            if (missing && missing.length > 0) {
+                if (parts.length > 0) parts.push('');
+                parts.push(missingLabel);
+                parts.push(...missing.map(item => `- ${item}`));
+            }
+            if (added && added.length > 0) {
+                if (parts.length > 0) parts.push('');
+                parts.push(addedLabel);
+                parts.push(...added.map(item => `- ${item}`));
+            }
+            return parts.length > 0 ? parts.join('\n') : 'N/A';
+        };
+
+        const img = new Image();
+        img.src = '@Url.Content("~/images/OSI_logo.png")';
+
+        const generatePdf = (withLogo) => {
+            const pageWidth = doc.internal.pageSize.getWidth();
+            const margin = 14;
+            doc.setFont('helvetica', 'bold');
+            doc.setFontSize(18);
+            doc.text('BOM Comparison Results', pageWidth / 2, 20, { align: 'center' });
+            doc.setFont('helvetica', 'normal');
+
+            if (withLogo) {
+                const logoHeight = 24;
+                const logoAspectRatio = img.width / img.height;
+                const logoWidth = logoHeight * logoAspectRatio;
+                const logoY = 20 - (logoHeight / 2);
+                doc.addImage(img, 'PNG', margin, logoY, logoWidth, logoHeight);
+            }
+
+            const projectName = document.getElementById('projectName').value || 'N/A';
+            const checkedByName = document.getElementById('checkedBy').value || 'N/A';
+
+            doc.setFontSize(10);
+            const infoY = 35;
+
+            const checkedByText = `Checked by: ${checkedByName}`;
+            doc.text(checkedByText, margin, infoY);
+
+            const projectText = `Project Name: ${projectName}`;
+            doc.text(projectText, pageWidth - margin, infoY, { align: 'right' });
+
+            const infoY2 = infoY + 5;
+            const internalFileText = `Internal BOM: ${(internalFileObj ? internalFileObj.name : 'N/A')}`;
+            doc.text(internalFileText, margin, infoY2);
+
+            const customerFileText = `Customer BOM: ${(customerFileObj ? customerFileObj.name : 'N/A')}`;
+            doc.text(customerFileText, pageWidth - margin, infoY2, { align: 'right' });
+
+            const tableStartY = infoY2 + 7;
+
+            const head = [['Status', 'Part Number', 'Int. QTY', 'Cust. QTY', 'Internal RefDes', 'Customer RefDes', 'Internal MPNs', 'Customer MPNs']];
+            const body = comparisonData.details.filter(d => d.status !== 'Match (OK)').map(d => {
+                let internalMpnText = 'N/A', customerMpnText = 'N/A';
+                if (d.status.includes('Mismatch')) {
+                    internalMpnText = formatMpnDetailsForPdf(d.commonMpns, d.missingFromCustomer, null, '❌ Missing in Cust:', '');
+                    customerMpnText = formatMpnDetailsForPdf(d.commonMpns, null, d.missingFromInternal, '', '⚠️ New from Cust:');
+                } else {
+                    internalMpnText = formatListForPdf(d.internalMpns);
+                    customerMpnText = formatListForPdf(d.customerMpns);
+                }
+                return [d.status, d.partNumber, d.internalQty ?? 'N/A', d.customerQty ?? 'N/A', formatListForPdf(d.internalRefDes), formatListForPdf(d.customerRefDes), internalMpnText, customerMpnText];
+            });
+
+            doc.autoTable({
+                head: head,
+                body: body,
+                startY: tableStartY,
+                theme: 'grid',
+                headStyles: {
+                    fillColor: [255, 255, 255],
+                    textColor: [0, 0, 0],
+                    font: 'helvetica',
+                    fontStyle: 'bold'
+                },
+                styles: {
+                    fontSize: 6,
+                    cellPadding: 1.5,
+                    overflow: 'linebreak',
+                    valign: 'middle',
+                    font: fontLoaded ? 'NotoSans' : 'helvetica'
+                },
+                columnStyles: { 0: { cellWidth: 25 }, 1: { cellWidth: 30 }, 2: { cellWidth: 12 }, 3: { cellWidth: 12 }, 4: { cellWidth: 40 }, 5: { cellWidth: 40 }, 6: { cellWidth: 'auto' }, 7: { cellWidth: 'auto' } },
+                didParseCell: function (data) {
+                    if (data.section !== 'head') {
+                        const rowData = comparisonData.details.filter(d => d.status !== 'Match (OK)')[data.row.index];
+                        if (rowData) {
+                            data.cell.styles.fillColor = getStatusColor(rowData.status, 'rgb');
+                        }
+                    }
+                },
+                didDrawPage: function(data) {
+                    const pageHeight = doc.internal.pageSize.getHeight();
+                    const pageWidth = doc.internal.pageSize.getWidth();
+                    doc.setFontSize(8);
+                    doc.setTextColor(150);
+                    doc.setFont('helvetica', 'normal');
+                    const generatedText = `Generated on: ${new Date().toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' })}`;
+                    doc.text(generatedText, data.settings.margin.left, pageHeight - 10);
+                    const pageNumText = `Page ${data.pageNumber}`;
+                    doc.text(pageNumText, pageWidth - data.settings.margin.right, pageHeight - 10, { align: 'right' });
+                    doc.setTextColor(0);
+                }
+            });
+
+            if (mismatchChart) {
+                doc.addPage();
+                doc.setFontSize(18);
+                const chartTitle = 'MPN Mismatch Visualization';
+                doc.text(chartTitle, pageWidth / 2, 20, { align: 'center' });
+                try {
+                    const canvas = document.getElementById('mismatchPieChart');
+                    const imgData = canvas.toDataURL('image/png', 1.0);
+                    const imgWidth = 180;
+                    const imgHeight = canvas.height * (imgWidth / canvas.width);
+                    const x = (pageWidth - imgWidth) / 2;
+                    doc.addImage(imgData, 'PNG', x, 30, imgWidth, imgHeight);
+                } catch (e) {
+                    console.error("Could not add Pie Chart to PDF:", e);
+                    doc.setTextColor(255, 0, 0);
+                    doc.text("Error rendering Pie Chart for PDF.", 14, 30);
+                }
+            }
+            const safeProjectName = (projectName || 'result').replace(/[^a-z0-9]/gi, '_').toLowerCase();
+            doc.save(`BOM_Comparison_${safeProjectName}_${Date.now()}.pdf`);
+        };
+
+        img.onload = function () {
+            generatePdf(true);
+        };
+        img.onerror = function () {
+            alert('Failed to load logo. PDF will be generated without it.');
+            generatePdf(false);
+        }
+    }
+    function exportToExcel() {
+    if (!comparisonData) {
+        alert('No data to export.');
+        return;
+    }
+
+    const projectName = document.getElementById('projectName').value || 'N/A';
+    const checkedBy = document.getElementById('checkedBy').value || 'N/A';
+    const summaryInfo = [
+        { Category: 'Project Name', Value: projectName },
+        { Category: 'Checked by', Value: checkedBy },
+        { Category: 'Internal BOM File', Value: (internalFileObj ? internalFileObj.name : 'N/A') },
+        { Category: 'Customer BOM File', Value: (customerFileObj ? customerFileObj.name : 'N/A') },
+        { Category: 'Comparison Date', Value: new Date().toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' }) }
+    ];
+
+    const summaryStats = Object.entries(comparisonData.summary).map(([status, count]) => ({
+        Status: status,
+        Count: count
+    }));
+
+    const wsSummary = XLSX.utils.json_to_sheet(summaryInfo);
+    XLSX.utils.sheet_add_json(wsSummary, summaryStats, { origin: 'A7' });
+    wsSummary['!cols'] = [{ wch: 25 }, { wch: 50 }];
+    const formatListForExcel = (list) => list && list.length > 0 ? list.join(', ') : 'N/A';
+
+    const formatMpnForExcel = (common, missing, added, missingLabel, addedLabel) => {
+        const parts = [];
+        if (common && common.length > 0) { parts.push('✅ Common:\n' + common.map(item => `- ${item}`).join('\n')); }
+        if (missing && missing.length > 0) { parts.push(`\n${missingLabel}\n` + missing.map(item => `- ${item}`).join('\n')); }
+        if (added && added.length > 0) { parts.push(`\n${addedLabel}\n` + added.map(item => `- ${item}`).join('\n')); }
+        return parts.length > 0 ? parts.join('') : 'N/A';
+    };
+
+    const detailsData = comparisonData.details
+        .filter(d => d.status !== 'Match (OK)')
+        .map(d => {
+            let internalMpnText = 'N/A', customerMpnText = 'N/A';
+             if (d.status.includes('Mismatch')) {
+                 internalMpnText = formatMpnForExcel(d.commonMpns, d.missingFromCustomer, null, '❌ Missing in Cust:', '');
+                 customerMpnText = formatMpnForExcel(d.commonMpns, null, d.missingFromInternal, '', '⚠️ New from Cust:');
+             } else {
+                 internalMpnText = formatListForExcel(d.internalMpns);
+                 customerMpnText = formatListForExcel(d.customerMpns);
+             }
+            return {
+                'Status': d.status,
+                'Part Number': d.displayPartNumber || d.partNumber,
+                'Internal QTY': d.internalQty ?? 'N/A',
+                'Customer QTY': d.customerQty ?? 'N/A',
+                'Internal RefDes': formatListForExcel(d.internalRefDes),
+                'Customer RefDes': formatListForExcel(d.customerRefDes),
+                'Internal MPNs (Alt.)': internalMpnText,
+                'Customer MPNs (Alt.)': customerMpnText,
+            };
+        });
+
+    const wsDetails = XLSX.utils.json_to_sheet(detailsData);
+    wsDetails['!cols'] = [{ wch: 25 }, { wch: 40 }, { wch: 15 }, { wch: 15 }, { wch: 40 }, { wch: 40 }, { wch: 40 }, { wch: 40 }];
+
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, wsSummary, 'Summary');
+    XLSX.utils.book_append_sheet(wb, wsDetails, 'Difference Details');
+
+    const safeProjectName = (projectName || 'result').replace(/[^a-z0-9]/gi, '_').toLowerCase();
+    XLSX.writeFile(wb, `BOM_Comparison_${safeProjectName}_${Date.now()}.xlsx`);
+}
+    function getStatusColor(status, format = 'hex') {
+        const colors = {
+            'Match (OK)': '#d4edda',
+            'Critical Mismatch': '#f8d7da',
+            'Location Mismatch': '#f5c6cb',
+            'QTY Mismatch': '#fff3cd',
+            'PN/Alternate Mismatch': '#fff3cd',
+            'Only in Internal': '#e2e3e5',
+            'Only in Customer': '#cce5ff'
+        };
+
+        for (const key in colors) {
+            if (status.includes(key)) {
+                if (format === 'rgb') {
+                    let hex = colors[key].slice(1);
+                    let r = parseInt(hex.substring(0, 2), 16);
+                    let g = parseInt(hex.substring(2, 4), 16);
+                    let b = parseInt(hex.substring(4, 6), 16);
+                    return [r, g, b];
+                }
+                return colors[key];
+            }
+        }
+        return format === 'rgb' ? [255, 255, 255] : '#ffffff';
+    }
+
+    function initializePieChart(details) {
+        const container = document.getElementById('chart-container');
+        if (!container) return;
+
+        let totalCommon = 0, totalMissingFromCustomer = 0, totalMissingFromInternal = 0;
+
+        details.forEach(d => {
+            if (d.status.includes('Mismatch')) {
+                totalCommon += d.commonMpns.length;
+                totalMissingFromCustomer += d.missingFromCustomer.length;
+                totalMissingFromInternal += d.missingFromInternal.length;
+            }
+        });
+
+        if ((totalCommon + totalMissingFromCustomer + totalMissingFromInternal) === 0) {
+            container.style.display = 'block';
+            container.innerHTML = '<p>No MPN Mismatch data to visualize.</p>';
+            return;
+        }
+
+        container.style.display = 'block';
+        container.innerHTML = '<canvas id="mismatchPieChart"></canvas>';
+        const ctx = document.getElementById('mismatchPieChart').getContext('2d');
+
+        if (mismatchChart) {
+            mismatchChart.destroy();
+        }
+
+        mismatchChart = new Chart(ctx, {
+            type: 'pie',
+            data: {
+                labels: ['✅ Common MPNs', '❌ MPNs Missing from Customer', '⚠️ New MPNs from Customer'],
+                datasets: [{
+                    label: 'Number of Mismatched MPNs',
+                    data: [totalCommon, totalMissingFromCustomer, totalMissingFromInternal],
+                    backgroundColor: ['rgba(40, 167, 69, 0.7)', 'rgba(220, 53, 69, 0.7)', 'rgba(255, 193, 7, 0.7)'],
+                    borderColor: ['rgba(40, 167, 69, 1)', 'rgba(220, 53, 69, 1)', 'rgba(255, 193, 7, 1)'],
+                    borderWidth: 1
+                }]
+            },
+            options: {
+                responsive: true, maintainAspectRatio: false,
+                plugins: {
+                    legend: { position: 'top' },
+                    title: { display: true, text: 'Manufacturer Part Number (MPN) Comparison Summary' }
+                }
+            }
+        });
+    }
+</script>
